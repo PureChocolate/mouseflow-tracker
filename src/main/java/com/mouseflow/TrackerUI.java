@@ -2,10 +2,7 @@ package com.mouseflow;
 
 import java.util.ArrayDeque;
 
-import javafx.stage.Screen;
-
 import javafx.geometry.Point2D;
-
 import javafx.application.Application;
 import javafx.application.Platform;
 import javafx.geometry.Insets;
@@ -13,107 +10,97 @@ import javafx.geometry.Rectangle2D;
 import javafx.scene.Scene;
 import javafx.scene.canvas.Canvas;
 import javafx.scene.canvas.GraphicsContext;
-import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.control.OverrunStyle;
-import javafx.scene.layout.*;
+import javafx.scene.layout.HBox;
+import javafx.scene.layout.Priority;
+import javafx.scene.layout.StackPane;
+import javafx.scene.layout.VBox;
 import javafx.scene.paint.Color;
+import javafx.stage.Screen;
 import javafx.stage.Stage;
 
-public class TrackerUI extends Application{
+public class TrackerUI extends Application {
 
-    private Label xLabel = new Label("0");
-    private Label yLabel = new Label("0");
-    private Label focusLabel = new Label("None");
-    private Label hoverLabel = new Label("None");
+    private static final int MAX_PATH_POINTS = 80;
+    private static final int CARD_PAD = 24;
+
+    private final Label xLabel = new Label("0");
+    private final Label yLabel = new Label("0");
+    private final Label focusLabel = new Label("None");
+    private final Label hoverLabel = new Label("None");
 
     private App engine;
 
-
-    private Canvas pathCanvas = new Canvas(300, 300);
+    private Canvas pathCanvas;
     private GraphicsContext gc;
-    private ArrayDeque<Point2D> pathQueue = new ArrayDeque<>();
-    double minX,minY,totalW,totalH;
+    private final ArrayDeque<Point2D> pathQueue = new ArrayDeque<>();
+    private double minX, minY, totalW, totalH;
 
     @Override
-    public void start(Stage stage){
-        focusLabel.setMaxWidth(380);
+    public void start(Stage stage) {
+        focusLabel.setMaxWidth(Double.MAX_VALUE);
         focusLabel.setTextOverrun(OverrunStyle.ELLIPSIS);
-
-        hoverLabel.setMaxWidth(380);
+        hoverLabel.setMaxWidth(Double.MAX_VALUE);
         hoverLabel.setTextOverrun(OverrunStyle.ELLIPSIS);
 
-        VBox sidebar = new VBox(20);
-        sidebar.getStyleClass().add("sidebar");
-        sidebar.setPrefWidth(200);
-
-        Button dashBtn = new Button("Dashboard");
-        dashBtn.getStyleClass().add("nav-button");
-
-        Button liveFeed = new Button("Live Feed");
-        liveFeed.getStyleClass().add("nav-button");
-
-        Button stats = new Button("Stats");
-        stats.getStyleClass().add("nav-button");
-        Button settings = new Button("Settings");
-        settings.getStyleClass().add("nav-button");
-
-        sidebar.getChildren().addAll(
-            dashBtn,
-            liveFeed,
-            stats,
-            settings
-        );
-
-        VBox mainContent = new VBox(20);
-        mainContent.setPadding(new Insets(40));
-
-        VBox statusCard = new VBox(20);
-        statusCard.getStyleClass().add("card");
-        statusCard.setMinWidth(500);
-
-        Label title = new Label("Live Monitor");
+        Label title = new Label("MouseFlow Tracker");
         title.getStyleClass().add("title-label");
 
-        HBox coords = new HBox(20);
-        coords.getChildren().addAll(
-            createStatGroup("X Position", xLabel),
-            createStatGroup("Y Position", yLabel)
-        );
+        VBox xGroup = createStatGroup("X Position", xLabel);
+        VBox yGroup = createStatGroup("Y Position", yLabel);
+        VBox focusGroup = createStatGroup("Active Window", focusLabel);
+        VBox hoverGroup = createStatGroup("Under Cursor", hoverLabel);
 
-        statusCard.getChildren().addAll(title);
+        HBox statsRow = new HBox(18);
+        statsRow.getChildren().addAll(xGroup, yGroup, focusGroup, hoverGroup);
+        HBox.setHgrow(xGroup, Priority.ALWAYS);
+        HBox.setHgrow(yGroup, Priority.ALWAYS);
+        HBox.setHgrow(focusGroup, Priority.ALWAYS);
+        HBox.setHgrow(hoverGroup, Priority.ALWAYS);
 
-        VBox statsSide = new VBox();
-        statsSide.getChildren().addAll(coords,
-            createStatGroup("Current Focus", focusLabel),
-            createStatGroup("Under Mouse", hoverLabel)
-        );
-        statsSide.setPrefWidth(400);
-        statsSide.setPrefHeight(400);
+        pathCanvas = new Canvas();
+        pathCanvas.getStyleClass().add("path-canvas");
 
-        HBox cardContent = new HBox(40);
-        cardContent.getChildren().addAll(statsSide,pathCanvas);
+        Label pathTitle = new Label("Mouse Path");
+        pathTitle.getStyleClass().add("path-title");
 
-        statusCard.getChildren().addAll(cardContent);
-        
-        mainContent.getChildren().add(statusCard);
+        VBox pathBox = new VBox(6, pathTitle, pathCanvas);
+        VBox.setVgrow(pathBox, Priority.ALWAYS);
 
-        BorderPane root = new BorderPane();
-        root.setLeft(sidebar);
-        root.setCenter(mainContent);
+        VBox card = new VBox(18);
+        card.getStyleClass().add("card");
+        card.setPadding(new Insets(CARD_PAD));
+        card.getChildren().addAll(title, statsRow, pathBox);
+        VBox.setVgrow(card, Priority.ALWAYS);
 
-        Scene scene = new Scene(root, 900,600);
+        StackPane root = new StackPane(card);
+        root.setPadding(new Insets(26));
+        root.getStyleClass().add("root");
+
+        Scene scene = new Scene(root, 700, 500);
         scene.getStylesheets().add(getClass().getResource("/styles.css").toExternalForm());
-
         stage.setTitle("MouseFlow Tracker");
+        stage.setMinWidth(480);
+        stage.setMinHeight(380);
         stage.setScene(scene);
         stage.show();
+
+        pathCanvas.widthProperty().bind(pathBox.widthProperty().subtract(14));
+        pathCanvas.heightProperty().bind(
+            pathBox.heightProperty()
+                .subtract(pathTitle.heightProperty())
+                .subtract(pathBox.getSpacing())
+                .subtract(4)
+        );
+
+        pathCanvas.widthProperty().addListener((obs, old, nw) -> pathQueue.clear());
+        pathCanvas.heightProperty().addListener((obs, old, nh) -> pathQueue.clear());
 
         minX = Double.MAX_VALUE;
         minY = Double.MAX_VALUE;
         double maxX = Double.MIN_VALUE;
         double maxY = Double.MIN_VALUE;
-
         for (Screen s : Screen.getScreens()) {
             Rectangle2D bounds = s.getBounds();
             minX = Math.min(minX, bounds.getMinX());
@@ -121,93 +108,97 @@ public class TrackerUI extends Application{
             maxX = Math.max(maxX, bounds.getMaxX());
             maxY = Math.max(maxY, bounds.getMaxY());
         }
-        
-        this.totalW = maxX - minX;
-        this.totalH = maxY - minY;
+        totalW = maxX - minX;
+        totalH = maxY - minY;
+        if (totalW <= 0) totalW = 1920;
+        if (totalH <= 0) totalH = 1080;
 
-        
-        this.gc = pathCanvas.getGraphicsContext2D();
+        gc = pathCanvas.getGraphicsContext2D();
 
-        new Thread(()-> {
+        new Thread(() -> {
             App engine = new App(this);
             engine.startTracking();
             this.engine = engine;
         }).start();
-
-        // Add event handlers for buttons
-        dashBtn.setOnAction(event -> {
-            root.setCenter(mainContent);
-        });
-
-        liveFeed.setOnAction(event -> {
-            root.setCenter(new Pane());
-        });
-
-        stats.setOnAction(event -> {
-            root.setCenter(new Pane());
-        });
-
-        settings.setOnAction(event -> {
-            root.setCenter(new Pane());
-        });
     }
 
-    private VBox createStatGroup(String title, Label valueLabel){
+    private VBox createStatGroup(String title, Label valueLabel) {
         Label t = new Label(title);
-        t.getStyleClass().add("stat-label");
-        valueLabel.getStyleClass().add("stat-label");
-        return new VBox(5,t,valueLabel);
+        t.getStyleClass().add("stat-title");
+        valueLabel.getStyleClass().add("stat-value");
+        VBox box = new VBox(3, t, valueLabel);
+        box.getStyleClass().add("stat-group");
+        box.setMinWidth(90);
+        return box;
     }
 
-    public void updateLiveStats(int x, int y, String focus, String hover){
+    public void updateLiveStats(int x, int y, String focus, String hover) {
         Platform.runLater(() -> {
             xLabel.setText(String.valueOf(x));
             yLabel.setText(String.valueOf(y));
-            focusLabel.setText(focus);
-            hoverLabel.setText(hover);
+            focusLabel.setText(focus.isEmpty() ? "Desktop" : focus);
+            hoverLabel.setText(hover.isEmpty() ? "Desktop" : hover);
         });
     }
-    private void renderPath(){
-        gc.clearRect(0, 0, pathCanvas.getWidth(),pathCanvas.getHeight());
-        gc.setFill(Color.rgb(255, 255, 255,0.1));
-        gc.fillRoundRect(0, 0, 200, 200, 15, 15);
-        gc.setStroke(Color.CYAN);
-        Point2D prev = null;
-        for(Point2D current: pathQueue){
-            if(prev != null){
-                gc.strokeLine(prev.getX(),prev.getY(),current.getX(),current.getY());
-            }
-            prev = current;
-        }
-        Point2D head = pathQueue.peekLast();
-        gc.fillOval(head.getX()-3, head.getY()-3,6,6);
-    }
 
-    public void updatePath(int x,int y){
-        double relativeX = x - minX;
-        double relativeY = y - minY;
-        double percentageX = relativeX / totalW;
-        double percentageY = relativeY / totalH;
-        Point2D nP = new Point2D(percentageX * pathCanvas.getWidth(), percentageY * pathCanvas.getHeight());
-        pathQueue.add(nP);
+    public void updatePath(int rawX, int rawY) {
+        double w = pathCanvas.getWidth();
+        double h = pathCanvas.getHeight();
+        if (w <= 0 || h <= 0) return;
+        double nx = ((rawX - minX) / totalW) * w;
+        double ny = ((rawY - minY) / totalH) * h;
+        nx = clamp(nx, 2, w - 2);
+        ny = clamp(ny, 2, h - 2);
 
-        if(pathQueue.size() > 50){
+        pathQueue.add(new Point2D(nx, ny));
+        if (pathQueue.size() > MAX_PATH_POINTS) {
             pathQueue.removeFirst();
         }
-
         renderPath();
     }
 
+    private void renderPath() {
+        double w = pathCanvas.getWidth();
+        double h = pathCanvas.getHeight();
+        if (w <= 0 || h <= 0) return;
+        gc.clearRect(0, 0, w, h);
+
+        gc.setFill(Color.rgb(15, 23, 42, 0.95));
+        gc.fillRect(0, 0, w, h);
+
+        if (pathQueue.isEmpty()) return;
+
+        gc.setStroke(Color.CYAN);
+        gc.setLineWidth(1.8);
+        Point2D prev = null;
+        for (Point2D pt : pathQueue) {
+            if (prev != null) {
+                gc.strokeLine(prev.getX(), prev.getY(), pt.getX(), pt.getY());
+            }
+            prev = pt;
+        }
+
+        Point2D head = pathQueue.peekLast();
+        if (head != null) {
+            gc.setFill(Color.rgb(56, 189, 248, 0.9));
+            gc.fillOval(head.getX() - 4, head.getY() - 4, 8, 8);
+        }
+    }
+
+    private static double clamp(double val, double min, double max) {
+        return Math.max(min, Math.min(max, val));
+    }
+
     @Override
-    public void stop(){
-        System.out.println("Window closing...clean up threads.");
-        if(engine != null) {
+    public void stop() {
+        System.out.println("Window closing... cleaning up threads.");
+        if (engine != null) {
             engine.shutdown();
         }
         System.exit(0);
     }
-    public static void main(String[] args){
+
+    public static void main(String[] args) {
         launch(args);
     }
-    
 }
