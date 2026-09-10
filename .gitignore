@@ -14,3 +14,7 @@ logs/
 # OS junk
 .DS_Store
 Thumbs.db
+
+# Private docs — single generic entry; never name individual files here
+private/
+opencode.json
